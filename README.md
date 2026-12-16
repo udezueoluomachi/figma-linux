@@ -3,16 +3,8 @@
   Figma Desktop for Linux
 </h1>
 
-> [!IMPORTANT]
-> **Archived — no longer maintained as of November 7, 2026.**
->
-> Unfortunately, I no longer have the time to maintain this project. I now work on macOS and Windows, and I no longer have a personal interest in continuing its development.
->
-> There will be no further releases, bug fixes, security updates, or support from me. Existing issues and pull requests will remain available for reference, but I will no longer review or merge contributions here.
->
-> The source, documentation, and existing releases are preserved for reference. The instructions below describe the project before archival; compatibility with future Figma versions is not guaranteed. If you would like to continue development, you are welcome to fork the repository and maintain your own version.
->
-> Thank you to everyone who used the project, reported issues, and contributed fixes.
+> [!NOTE]
+> **Actively maintained fork** of the archived [IliyaBrook/figma-linux](https://github.com/IliyaBrook/figma-linux) project, updated for modern Figma Desktop releases (**latest verified: Figma `126.13.5` / Electron `45.7.0`**).
 
 <p align="center">
   Run the <b>real</b> Figma Desktop app on Linux — not a browser wrapper, not a web app,<br/>
@@ -20,7 +12,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IliyaBrook/figma-linux/releases/latest"><img src="https://img.shields.io/github/v/release/IliyaBrook/figma-linux?style=for-the-badge&label=Release&color=blue" alt="Release" /></a>
+  <a href="https://github.com/udezueoluomachi/figma-linux/releases/latest"><img src="https://img.shields.io/badge/Figma-126.13.5-blue?style=for-the-badge&logo=figma&logoColor=white" alt="Figma 126.13.5" /></a>
+  &nbsp;
+  <img src="https://img.shields.io/badge/Electron-45.7.0-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron 45.7.0" />
   &nbsp;
   <img src="https://img.shields.io/badge/Platform-Linux%20x86__64-orange?style=for-the-badge&logo=linux&logoColor=white" alt="Platform" />
   &nbsp;
@@ -66,14 +60,17 @@ The build script performs a multi-stage pipeline:
 
 ## Installation
 
-### Option 1: Download an Existing AppImage
+### Option 1: Download a Prebuilt Package
 
-Existing AppImage, deb, and rpm packages remain available on the [Releases](https://github.com/IliyaBrook/figma-linux/releases) page. These are archived builds and will not receive updates.
+Download the latest AppImage, `.deb`, or `.rpm` from the [Releases](https://github.com/udezueoluomachi/figma-linux/releases) page (or build from source below to always package the newest official Figma Windows release).
 
 ```bash
 chmod +x figma-desktop-*.AppImage
 ./figma-desktop-*.AppImage
 ```
+
+> [!TIP]
+> **Upgrading from an older version:** Closing the Figma window only minimizes it to the system tray. Quit the old Figma process from the system tray (or run `pkill -f '/tmp/\.mount_figma-'`) before launching the new AppImage — otherwise Electron's single-instance lock will refocus the old running version instead of starting the new one.
 
 On first launch the AppImage automatically:
 
@@ -105,11 +102,11 @@ AppImage packaging uses SHA-256-verified appimagetool `1.9.1` and Type-2 runtime
 #### Build & Run
 
 ```bash
-git clone https://github.com/IliyaBrook/figma-linux.git
+git clone https://github.com/udezueoluomachi/figma-linux.git
 cd figma-linux
 
 # Build an AppImage (default)
-./build.sh
+./build.sh --build appimage
 
 # Run it
 chmod +x figma-desktop-*.AppImage
@@ -263,23 +260,32 @@ figma-desktop-linux/
   scripts/
     frame-fix-wrapper.js            # BrowserWindow monkey-patch for native frames
     figma-native-stub.js            # JS stubs for Windows/macOS native modules
+    figma-version-common.sh         # Shared RELEASES/installer version discovery
+    appimage-toolchain.sh           # Verified appimagetool + Type-2 runtime helper
     font-enum/                      # Pure JS local/system font scanner + parser
     launcher-common.sh              # Shared X11/Wayland detection logic
     build-appimage.sh               # AppImage packaging
     build-deb-package.sh            # Debian packaging
     build-rpm-package.sh            # RPM packaging
+    tests/                          # Launcher, installer, AppImage, and metadata tests
   .github/workflows/
     font-enum-tests.yml             # Unit tests for the local font implementation
-    global-workflows.yml            # Telegram, stale issue, and issue triage workflows
+    installer-update-tests.yml      # Build, launcher, and AppImage smoke tests
+```
+
+### Running Tests
+
+```bash
+node --test scripts/tests/*.test.js scripts/font-enum/tests/*.test.js
 ```
 
 ### What Gets Patched
 
-- **Window shell** — forces native frames, hides the Windows caption buttons, keeps the menu bar hidden by default, and fixes stale content bounds after Linux tiling/maximize events.
-- **Native modules** — redirects `bindings.node` and `desktop_rust.node` imports to `figma-native-stub.js`, including the `bindings_worker.js` utility process used for font enumeration.
+- **Window shell & dock integration** — forces native frames, hides the Windows caption buttons, keeps the menu bar hidden by default, fixes stale content bounds after Linux tiling/maximize events, and sets `StartupWMClass=figma-desktop` so Linux docks and launchers display the real Figma icon.
+- **Native modules** — redirects `bindings.node` and `desktop_rust.node` imports to `figma-native-stub.js` (including the `bindings_worker.js` utility process and all APIs added through Figma `126.13.5`) and removes Figma's Linux native-bindings/empty-fonts gates.
 - **Local fonts** — starts a built-in localhost helper at `127.0.0.1:44950` with `/figma/version`, `/figma/font-files`, and `/figma/font-file`, backed by the pure JS scanner in `scripts/font-enum/`.
-- **Linux argument handling** — rewrites `handleCommandLineArgs` so `figma://` URLs and file paths are found even when Electron inserts Linux launcher flags before the app path.
-- **Tray integration** — fixes right-click context menus on Linux, adds the persistent **Allow Duplicate Tabs** toggle, and keeps tray notifications debuggable with `FIGMA_DEBUG=1`.
+- **Linux argument handling** — rewrites `handleCommandLineArgs` (supporting both legacy `<=126.10` and modern `126.13+` bundles) so `figma://` URLs and `.fig` file paths are found even when Electron inserts Linux launcher flags and the `app.asar` path before them.
+- **Tray integration** — fixes right-click context menus on Linux (supporting both legacy and Electron 45 native optional-chaining syntax), applies notification dropdown scroll/CSS fixes, adds the persistent **Allow Duplicate Tabs** toggle, and keeps tray notifications debuggable with `FIGMA_DEBUG=1`.
 - **Package entrypoint** — updates the packaged `package.json` to load `frame-fix-wrapper.js` before Figma's original entry point.
 
 ## Known Limitations
