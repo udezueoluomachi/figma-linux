@@ -43,7 +43,7 @@ readonly DESCRIPTION='Figma Desktop for Linux'
 # and auth flows fail with errors like "Unable to load preload script". Detect
 # the version embedded in Figma.exe at build time; this constant is only the
 # fallback when detection fails.
-readonly FALLBACK_ELECTRON_VERSION='39.8.6'
+readonly FALLBACK_ELECTRON_VERSION='45.7.0'
 
 # Figma download URLs
 readonly FIGMA_RELEASES_URL='https://desktop.figma.com/win/RELEASES'
@@ -986,16 +986,24 @@ console.log('Updated package.json: main entry set to frame-fix-entry.js');
 		node -e "
 const fs = require('fs');
 let code = fs.readFileSync('$main_js', 'utf8');
-// Regex matches the function regardless of minified variable names:
-//   async handleCommandLineArgs(ARG){let V=MOD.app.isPackaged?1:2;if(ARG.length>V){let A=ARG[V];if(FN(A,{isExternalOpen:!0}))return!0;if(STAT.default.statSync(A,{throwIfNoEntry:!1}))return await OPEN(A)}return!1}
-const pattern = /async handleCommandLineArgs\((\w+)\)\{let (\w+)=(\w+)\.app\.isPackaged\?1:2;if\(\1\.length>\2\)\{let (\w+)=\1\[\2\];if\((\w+)\(\4,\{isExternalOpen:!0\}\)\)return!0;if\((\w+)\.default\.statSync\(\4,\{throwIfNoEntry:!1\}\)\)return await (\w+)\(\4\)\}return!1\}/;
-const m = code.match(pattern);
-if (m) {
-  const [fullMatch, arg, , , innerVar, urlFn, statMod, openFn] = m;
-  const replacement = 'async handleCommandLineArgs(' + arg + '){for(let _i=1;_i<' + arg + '.length;_i++){let ' + innerVar + '=' + arg + '[_i];if(' + innerVar + '.startsWith(\"-\")||' + innerVar + '.endsWith(\".asar\")||' + innerVar + '.endsWith(\".js\"))continue;if(' + urlFn + '(' + innerVar + ',{isExternalOpen:!0}))return!0;if(' + statMod + '.default.statSync(' + innerVar + ',{throwIfNoEntry:!1}))return await ' + openFn + '(' + innerVar + ')}return!1}';
+// Regex matches both legacy (<=126.10) and modern (126.13+) handleCommandLineArgs
+// regardless of minified variable names.
+const legacyPattern = /async handleCommandLineArgs\((\w+)\)\{let (\w+)=(\w+)\.app\.isPackaged\?1:2;if\(\1\.length>\2\)\{let (\w+)=\1\[\2\];if\((\w+)\(\4,\{isExternalOpen:!0\}\)\)return!0;if\((\w+)\.default\.statSync\(\4,\{throwIfNoEntry:!1\}\)\)return await (\w+)\(\4\)\}return!1\}/;
+const modernPattern = /async handleCommandLineArgs\((\w+)\)\{let \w+=\1\.slice\(1\),(\w+)=\[\],\w+=process\.platform===\"linux\";for\(let \w+=0;[\s\S]*?\}for\(let (\w+) of \2\)if\((\w+)\(\3,\{isExternalOpen:!0\}\)\)return!0;for\(let (\w+) of \2\)if\((\w+)\.default\.statSync\(\5,\{throwIfNoEntry:!1\}\)&&await (\w+)\(\5\)\)return!0;return!1\}/;
+
+const mLegacy = code.match(legacyPattern);
+const mModern = !mLegacy && code.match(modernPattern);
+if (mLegacy || mModern) {
+  let fullMatch, arg, urlFn, statMod, openFn;
+  if (mLegacy) {
+    [fullMatch, arg, , , , urlFn, statMod, openFn] = mLegacy;
+  } else {
+    [fullMatch, arg, , , urlFn, , statMod, openFn] = mModern;
+  }
+  const replacement = 'async handleCommandLineArgs(' + arg + '){const _args=[];for(let _i=1;_i<' + arg + '.length;_i++){const _a=' + arg + '[_i];if(!_a||_a.startsWith(\"-\")||_a.endsWith(\".asar\")||_a.endsWith(\".js\"))continue;_args.push(_a)}for(const _a of _args)if(' + urlFn + '(_a,{isExternalOpen:!0}))return!0;for(const _a of _args)if(' + statMod + '.default.statSync(_a,{throwIfNoEntry:!1})&&await ' + openFn + '(_a))return!0;return!1}';
   code = code.replace(fullMatch, replacement);
   fs.writeFileSync('$main_js', code);
-  console.log('handleCommandLineArgs patched for Linux argv (regex match)');
+  console.log('handleCommandLineArgs patched for Linux argv (' + (mLegacy ? 'legacy' : 'modern') + ' regex match)');
 } else {
   console.error('Warning: handleCommandLineArgs pattern not found - Figma may have updated');
   console.error('Auth redirect from browser may not work');
@@ -1027,16 +1035,25 @@ if (m) {
 const fs = require('fs');
 let code = fs.readFileSync('$main_js', 'utf8');
 
-// Regex matches tray init regardless of minified variable names:
-//   this.electronTray.setToolTip(MOD.name),this.electronTray.on(\"right-click\",()=>{var V;(V=this.electronTray)==null||V.popUpContextMenu(MENUFN())})
-const pattern = /this\.electronTray\.setToolTip\((\w+)\.name\),this\.electronTray\.on\(\"right-click\",\(\)=>\{var (\w+);\(\2=this\.electronTray\)==null\|\|\2\.popUpContextMenu\((\w+)\(\)\)\}\)/;
-const m = code.match(pattern);
-if (m) {
-  const [fullMatch, modName, varName, menuFn] = m;
+// Regex matches both legacy (downleveled optional chaining) and modern (native ?.) tray init:
+//   Legacy: this.electronTray.setToolTip(MOD.name),this.electronTray.on(\"right-click\",()=>{var V;(V=this.electronTray)==null||V.popUpContextMenu(MENUFN())})
+//   Modern: this.electronTray.setToolTip(MOD.name),this.electronTray.on(\"right-click\",()=>{this.electronTray?.popUpContextMenu(MENUFN())})
+const legacyPattern = /this\.electronTray\.setToolTip\((\w+)\.name\),this\.electronTray\.on\(\"right-click\",\(\)=>\{var (\w+);\(\2=this\.electronTray\)==null\|\|\2\.popUpContextMenu\((\w+)\(\)\)\}\)/;
+const modernPattern = /this\.electronTray\.setToolTip\((\w+)\.name\),this\.electronTray\.on\(\"right-click\",\(\)=>\{this\.electronTray\?\.popUpContextMenu\((\w+)\(\)\)\}\)/;
+const mLegacy = code.match(legacyPattern);
+const mModern = !mLegacy && code.match(modernPattern);
+if (mLegacy) {
+  const [fullMatch, modName, varName, menuFn] = mLegacy;
   const replacement = 'this.electronTray.setToolTip(' + modName + '.name),this.electronTray.setContextMenu(' + menuFn + '()),this.electronTray.on(\"right-click\",()=>{var ' + varName + ';(' + varName + '=this.electronTray)==null||' + varName + '.popUpContextMenu(' + menuFn + '())})';
   code = code.replace(fullMatch, replacement);
   fs.writeFileSync('$main_js', code);
-  console.log('Tray context menu patched: added setContextMenu() for Linux (regex match)');
+  console.log('Tray context menu patched: added setContextMenu() for Linux (legacy regex match)');
+} else if (mModern) {
+  const [fullMatch, modName, menuFn] = mModern;
+  const replacement = 'this.electronTray.setToolTip(' + modName + '.name),this.electronTray.setContextMenu(' + menuFn + '()),this.electronTray.on(\"right-click\",()=>{this.electronTray?.popUpContextMenu(' + menuFn + '())})';
+  code = code.replace(fullMatch, replacement);
+  fs.writeFileSync('$main_js', code);
+  console.log('Tray context menu patched: added setContextMenu() for Linux (modern regex match)');
 } else {
   console.error('Warning: Tray context menu pattern not found - Figma may have updated');
   console.error('Right-click on tray icon may not show context menu on Linux');
@@ -1056,7 +1073,7 @@ let code = fs.readFileSync('$main_js', 'utf8');
 
 // Regex to match: VAR.setAlwaysOnTop(!0,"pop-up-menu"),VAR.webContents.on("will-navigate"
 // The variable name may change across Figma versions
-const trayVarPattern = /(\w+)\.setAlwaysOnTop\(!0,"pop-up-menu"\),\1\.webContents\.on\("will-navigate"/;
+const trayVarPattern = /(\w+)\.setAlwaysOnTop\(!0,\"pop-up-menu\"\),\1\.webContents\.on\(\"will-navigate\"/;
 const trayVarMatch = code.match(trayVarPattern);
 const trayVar = trayVarMatch ? trayVarMatch[1] : 't';
 const oldPattern = trayVar + '.setAlwaysOnTop(!0,\"pop-up-menu\"),' + trayVar + '.webContents.on(\"will-navigate\"';

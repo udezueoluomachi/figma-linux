@@ -192,15 +192,20 @@ module.exports = {
 	getCurrentKeyboardLayout: () => 'com.apple.keylayout.US',
 	getExecutableVersion: () => '0.0.0',
 	getBundleVersion: () => '0',
-	getAppPathForProtocol: () => '',
-	getActiveNSScreens: () => [],
+	getCodeSigningStatus: () => 'not_applicable',
+	getAppPathForProtocol: () => null,
+	getActiveNSScreens: () => '[]',
 	getOSNotificationsEnabled: () => true,
+	isLowPowerModeEnabled: () => false,
+	startMemoryPressureListener: () => () => {},
 
 	// Window management
 	isWindowUnderPoint: () => false,
-	getWindowUnderCursor: () => null,
-	getWindowScreenshot: () => null,
+	getWindowUnderCursor: () => Buffer.alloc(0),
+	getWindowScreenshot: () => '',
 	forceFocusWindow: () => {},
+	hideWindowFromAccessibility: () => {},
+	disableWindowAnimations: () => {},
 
 	// Panel management (macOS-specific NSPanel)
 	makePanel: () => null,
@@ -211,20 +216,25 @@ module.exports = {
 	getPanelVisibility: () => false,
 
 	// GPU stats (Windows-specific)
-	getWindowsGPUStats: () => ({}),
+	getWindowsGPUStats: () => [],
 	getGpuProcessMemorySharedUsageMB: () => 0,
 	getGpuProcessMemoryDedicatedUsageMB: () => 0,
-	getGpu3dUsageAsync: (callback) => { if (callback) callback(0); },
+	getGpu3dUsageAsync: (callback) => {
+		if (typeof callback === 'function') callback(0);
+		return Promise.resolve(0);
+	},
 
 	// Cursor/Eyedropper (Windows/macOS native)
-	startEyedropperSession: () => {},
+	startEyedropperSession: () => ({ __eyedropperSessionHandle: true }),
 	stopEyedropperSession: () => {},
 	sampleEyedropperAtPoint: () => null,
 	setEyedropperCursor: () => {},
 	setDefaultCursor: () => {},
+	hasEyedropperPermission: () => false,
 	requestEyedropperPermission: () => true,
 	updateEyedropperColorSpace: () => {},
-	startCursorTracker: () => {},
+	startCursorTracker: () => () => {},
+	moveMouseTo: () => {},
 
 	// Haptic feedback (macOS-specific)
 	triggerHaptic: () => {},
@@ -237,13 +247,21 @@ module.exports = {
 	setMenuShortcuts: () => {},
 
 	// Spellcheck / Dictionary
-	SetDictionary: () => {},
+	CheckSpelling: () => [],
+	SetDictionary: () => false,
+	AddWord: () => false,
+	IgnoreWord: () => false,
+	GetCorrectionsForMisspelling: () => [],
 	GetAvailableDictionaries: () => [],
 
 	// macOS-specific
 	launchApp: () => {},
-	removeBundleDirectory: () => {},
+	removeBundleDirectory: () => false,
 	removeAgentRegistryLoginItem: () => {},
+	getAppleIntelligenceStatus: () => 'unknown',
+	generateSubjectMaskForImage: async () => {
+		throw new Error('Subject detection is only available on macOS.');
+	},
 };
 
 // ---- desktop_rust.node replacement ----
@@ -280,4 +298,6 @@ module.exports.desktop_rust = {
 	getFonts: () => getFontsFromExternalAgent() || fontEnum.getFonts(),
 	getFontsModifiedAt: () => fontEnum.getFontsModifiedAt(),
 	getModifiedFonts: () => fontEnum.getModifiedFonts(),
+	getFontPreview: () => '',
+	getMacOsGpuData: async () => ({ gpuUsagePercent: 0, ramTotal: 0, ramUsage: 0 }),
 };
