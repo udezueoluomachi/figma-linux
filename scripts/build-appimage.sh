@@ -109,7 +109,7 @@ Terminal=false
 Categories=Graphics;
 Comment=Figma Desktop for Linux (AppImage)
 MimeType=x-scheme-handler/figma;
-StartupWMClass=Figma
+StartupWMClass=figma-desktop
 DESKTOP
 		needs_update=true
 		log_message "Desktop file created/updated: $desktop_file"
@@ -176,7 +176,7 @@ Terminal=false
 Categories=Graphics;
 Comment=Figma Desktop for Linux
 MimeType=x-scheme-handler/figma;
-StartupWMClass=Figma
+StartupWMClass=figma-desktop
 X-AppImage-Version=$version
 X-AppImage-Name=Figma Desktop
 EOF
